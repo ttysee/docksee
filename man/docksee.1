@@ -1,0 +1,103 @@
+.TH DOCKSEE 1 "January 2027" "docksee" "User Commands"
+.SH NAME
+docksee \- see what is wrong with your Docker containers at a glance
+.SH SYNOPSIS
+.B docksee
+[\fIflags\fR]
+.SH DESCRIPTION
+.B docksee
+is a terminal dashboard for Docker on this machine.
+It shows containers that crash, restart in a loop or are unhealthy,
+ports that other machines can reach, containers with too many rights,
+and what takes space on the disk.
+.PP
+It only reads: it sends nothing but GET requests to the Docker socket.
+It starts no other program and makes no network connections.
+.PP
+It needs access to the Docker socket, so run it with
+.B sudo
+or as a user in the docker group.
+Only with
+.B sudo
+can it see how big the logs of the containers are.
+.SH OPTIONS
+.TP
+.B \-\-status
+Print one reading and exit, without the dashboard.
+.TP
+.B \-\-check
+Like \fB\-\-status\fR, and the exit status tells whether anything is wrong.
+See EXIT STATUS.
+.TP
+.BI \-\-socket " PATH"
+The Docker socket. The default is /var/run/docker.sock.
+.TP
+.B \-\-version
+Print the version and exit.
+.TP
+.BR \-h ", " \-\-help
+Show the help.
+.SH KEYS
+.TP
+.B "Up, Down, j, k, PgUp, PgDn, g, G"
+Select a container.
+.TP
+.B f
+Show only the containers that need attention. Pressing it again shows all.
+.TP
+.B /
+Search by name, image, compose project, state or port.
+Enter keeps the search, Esc clears it.
+.TP
+.B s
+Change the order: problems first, or by name.
+.TP
+.B r
+Read everything again now, sizes too.
+.TP
+.B "? or h"
+Help.
+.TP
+.B q
+Quit.
+.SH EXIT STATUS
+With \fB\-\-check\fR:
+.TP
+.B 0
+No warnings. Notes are not warnings.
+.TP
+.B 1
+There are warnings.
+.TP
+.B 2
+Docker could not be read, or the command line is wrong.
+.PP
+Without \fB\-\-check\fR: 0 success, 1 error, 2 wrong command line.
+.SH NOTES
+"Every address" means that Docker accepts connections on all addresses of this
+machine. Docker sends this traffic past ufw, so a ufw rule does not close the
+port. docksee cannot see a firewall outside this machine.
+.PP
+Ports of containers on the host's network and of Swarm services are not listed.
+.PP
+Docker has to measure every volume to tell the sizes. The dashboard asks for
+them at the start, every 10 minutes and on \fBr\fR; \fB\-\-status\fR and
+\fB\-\-check\fR ask every time.
+.SH EXAMPLES
+.TP
+.B sudo docksee
+The dashboard.
+.TP
+.B docksee \-\-check >/dev/null || echo "Docker needs a look"
+In a cron job or a script.
+.SH FILES
+.TP
+.I /var/run/docker.sock
+The Docker socket.
+.SH SEE ALSO
+.BR docker (1)
+.PP
+Documentation and source: https://github.com/ttysee/docksee
+.SH TRADEMARKS
+Docker is a trademark of Docker, Inc.
+docksee is an independent project and is not affiliated with or endorsed by Docker, Inc.

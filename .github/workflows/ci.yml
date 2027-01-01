@@ -1,0 +1,24 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    uses: ttysee/.github/.github/workflows/ci-go.yml@main
+    with:
+      # A real Docker with one thing wrong: --check must find it and exit with 1.
+      extra-test: |
+        docker run -d --name ci-open --restart always -p 6379:80 nginx:alpine
+        docker run -d --name ci-open-db --restart always -p 16379:6379 redis:7-alpine
+        go build -o /tmp/docksee .
+        code=0
+        sudo /tmp/docksee --check | tee /tmp/check.txt || code=$?
+        test "$code" = 1
+        grep -q '! ci-open-db: open on every address: port 16379' /tmp/check.txt
+        ! grep -q '! ci-open: ' /tmp/check.txt

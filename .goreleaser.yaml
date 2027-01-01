@@ -1,0 +1,57 @@
+version: 2
+project_name: docksee
+
+# The man page is shipped gzipped in the .deb. The .gz is made here, from
+# man/docksee.1, and is not kept in git.
+before:
+  hooks:
+    - gzip -9nkf man/docksee.1
+
+builds:
+  - env:
+      - CGO_ENABLED=0
+    goos: [linux]
+    goarch: [amd64, arm64]
+    ldflags:
+      - -s -w -X main.version={{.Version}}
+
+archives:
+  - formats: [tar.gz]
+    name_template: "{{ .ProjectName }}_{{ .Os }}_{{ .Arch }}"
+
+nfpms:
+  - id: docksee
+    package_name: docksee
+    formats: [deb]
+    file_name_template: "{{ .PackageName }}_{{ .Version }}_{{ .Arch }}"
+    maintainer: ttysee <info@ttysee.de>
+    homepage: https://github.com/ttysee/docksee
+    description: See what is wrong with your Docker containers at a glance. It only reads.
+    license: MIT
+    section: admin
+    priority: optional
+    contents:
+      - src: man/docksee.1.gz
+        dst: /usr/share/man/man1/docksee.1.gz
+        file_info:
+          mode: 0644
+
+# A software bill of materials for every archive, made with syft (the workflows
+# install it). It is listed in checksums.txt, so the signature covers it too.
+sboms:
+  - artifacts: archive
+
+checksum:
+  name_template: checksums.txt
+
+# Signs checksums.txt, which lists the archives and the .deb files. The
+# signature is created by the release workflow itself (keyless, no key to keep).
+signs:
+  - cmd: cosign
+    signature: "${artifact}.sigstore.json"
+    args:
+      - "sign-blob"
+      - "--bundle=${signature}"
+      - "${artifact}"
+      - "--yes"
+    artifacts: checksum
