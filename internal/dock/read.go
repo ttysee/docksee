@@ -72,6 +72,7 @@ type Container struct {
 	Network         string
 	Ports           []Port
 	Log             Log
+	Swarm           bool // a Swarm service: Swarm starts and stops it
 	Privileged      bool
 	Socket          bool // it can reach the Docker socket through a mount
 	Root            bool // its first process starts as root of this machine
@@ -79,6 +80,11 @@ type Container struct {
 
 // Running reports whether its main process is running now.
 func (c Container) Running() bool { return c.State == "running" || c.State == "paused" }
+
+// Looping reports whether the container restarts again and again.
+func (c Container) Looping(at time.Time) bool {
+	return c.State == "restarting" || c.Running() && c.Restarts >= loopRestarts && at.Sub(c.Started) < loopUptime
+}
 
 // Reading is the state of all containers at one moment.
 type Reading struct {
@@ -174,8 +180,8 @@ func (c *Client) Read(ctx context.Context) (*Reading, error) {
 func (in apiInspect) container() Container {
 	c := Container{
 		ID: in.ID, Name: strings.TrimPrefix(in.Name, "/"), Image: in.Config.Image,
-		Project: in.Config.Labels["com.docker.compose.project"],
-		State:   in.State.Status, ExitCode: in.State.ExitCode, OOMKilled: in.State.OOMKilled, Error: in.State.Error,
+		Project: in.Config.Labels["com.docker.compose.project"], Swarm: in.Config.Labels["com.docker.swarm.service.id"] != "",
+		State: in.State.Status, ExitCode: in.State.ExitCode, OOMKilled: in.State.OOMKilled, Error: in.State.Error,
 		Started: in.State.StartedAt, Ended: in.State.FinishedAt, Restarts: in.RestartCount,
 		Policy: in.HostConfig.RestartPolicy.Name, AutoRemove: in.HostConfig.AutoRemove, Network: in.HostConfig.NetworkMode,
 		Log: Log{Driver: in.HostConfig.LogConfig.Type, MaxSize: in.HostConfig.LogConfig.Config["max-size"], Size: -1},
@@ -238,8 +244,11 @@ func holdsSocket(source string) bool {
 
 // Item is a thing that takes space and that no container uses.
 type Item struct {
-	Name string
-	Size int64
+	Name    string
+	Size    int64
+	ID      string   // of an image
+	Tags    []string // all names of an image
+	Created string   // when a volume was made: tells it from a later one of the same name
 }
 
 // Disk is what Docker keeps on the disk.
@@ -273,6 +282,7 @@ func (c *Client) ReadDisk(ctx context.Context) (*Disk, error) {
 		}
 		Volumes []struct {
 			Name      string
+			CreatedAt string
 			UsageData *struct{ Size, RefCount int64 }
 		}
 		BuildCache []struct {
@@ -294,11 +304,11 @@ func (c *Client) ReadDisk(ctx context.Context) (*Disk, error) {
 			continue
 		}
 		name := "untagged " + short(strings.TrimPrefix(im.ID, "sha256:"))
-		if len(im.RepoTags) > 0 && im.RepoTags[0] != "<none>:<none>" {
-			name = im.RepoTags[0]
+		if t := tags(im.RepoTags); len(t) > 0 {
+			name = t[0]
 		}
 		own := im.Size - max(im.SharedSize, 0)
-		d.UnusedImages = append(d.UnusedImages, Item{name, own})
+		d.UnusedImages = append(d.UnusedImages, Item{Name: name, Size: own, ID: im.ID, Tags: tags(im.RepoTags)})
 		d.UnusedSize += own
 	}
 	for _, v := range df.Volumes {
@@ -308,7 +318,7 @@ func (c *Client) ReadDisk(ctx context.Context) (*Disk, error) {
 		size := max(v.UsageData.Size, 0) // -1: the driver does not say
 		d.VolumesSize += size
 		if v.UsageData.RefCount == 0 {
-			d.UnusedVolumes = append(d.UnusedVolumes, Item{v.Name, size})
+			d.UnusedVolumes = append(d.UnusedVolumes, Item{Name: v.Name, Size: size, Created: v.CreatedAt})
 			d.VolumesUnused += size
 		}
 	}
@@ -328,6 +338,17 @@ func (c *Client) ReadDisk(ctx context.Context) (*Disk, error) {
 		d.Free, d.Total = int64(st.Bavail)*int64(st.Bsize), int64(st.Blocks)*int64(st.Bsize)
 	}
 	return d, nil
+}
+
+// tags drops the placeholder that old versions of Docker give for "no name".
+func tags(list []string) []string {
+	var out []string
+	for _, t := range list {
+		if t != "<none>:<none>" {
+			out = append(out, t)
+		}
+	}
+	return out
 }
 
 func short(id string) string {

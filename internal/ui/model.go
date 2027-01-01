@@ -1,5 +1,5 @@
-// Package ui is the terminal screen of docksee. It only shows; nothing here
-// can change a container.
+// Package ui is the terminal screen of docksee. It only reads, unless it was
+// given a Manager (docksee --manage); see manage.go.
 package ui
 
 import (
@@ -48,6 +48,7 @@ type Model struct {
 	disk    *dock.Disk
 	diskErr error
 	sizing  bool // Docker is measuring now
+	sizes   int  // counts the measurements, so that only the newest one plans the next
 	notices []dock.Notice
 
 	rows        []row
@@ -60,6 +61,11 @@ type Model struct {
 	helping   bool
 	helpTop   int
 	note      string
+	events    []event // what changed while docksee was watching, newest last
+
+	mgr  Manager // nil: read-only, and the keys that change things do not exist
+	dlg  *dialog // the open question or answer of --manage
+	busy string  // what --manage is doing right now; keys wait until it is done
 
 	width, height int
 	ready         bool
@@ -75,7 +81,7 @@ type diskMsg struct {
 	err error
 }
 type tickMsg struct{}
-type sizesMsg struct{}
+type sizesMsg int
 
 // New creates the screen. version is the version of the Docker Engine.
 func New(src Source, version string) Model {
@@ -110,16 +116,13 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tickMsg:
 		return m, m.read(false)
 	case sizesMsg:
-		if m.sizing {
+		if m.sizing || int(msg) != m.sizes {
 			return m, nil
 		}
 		m.sizing = true
 		return m, m.readDisk()
 	case readMsg:
-		if m.err = msg.err; msg.err == nil {
-			m.reading = msg.r
-		}
-		m.rebuild()
+		m.apply(msg)
 		if msg.byHand {
 			return m, nil // the regular readings go on by themselves
 		}
@@ -127,18 +130,29 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Tick(refreshEvery, func(time.Time) tea.Msg { return tickMsg{} })
 	case diskMsg:
 		m.sizing = false
+		m.sizes++
+		n := m.sizes
 		if m.diskErr = msg.err; msg.err == nil {
 			m.disk = msg.d
 		}
 		m.rebuild()
-		return m, tea.Tick(sizesEvery, func(time.Time) tea.Msg { return sizesMsg{} })
+		return m, tea.Tick(sizesEvery, func(time.Time) tea.Msg { return sizesMsg(n) })
+	case doneMsg:
+		m.busy = ""
+		m = m.result(msg)
+		return m.refresh()
 	case tea.KeyMsg:
+		if m.busy != "" {
+			return m, nil // a change is running: it is not interrupted
+		}
 		switch {
 		case m.ready && m.tooSmall():
 			if k := msg.String(); k == "q" || k == "ctrl+c" {
 				return m, tea.Quit
 			}
 			return m, nil
+		case m.dlg != nil:
+			return m.dialogKey(msg)
 		case m.searching:
 			return m.searchKey(msg)
 		case m.helping:
@@ -176,12 +190,8 @@ func (m Model) listKey(k tea.KeyMsg) (Model, tea.Cmd) {
 		}
 		m.rebuild()
 	case "r":
-		m.note = "reading again…"
-		if m.sizing {
-			return m, m.read(true)
-		}
-		m.sizing = true
-		return m, tea.Batch(m.read(true), m.readDisk())
+		m.note = readingAgain
+		return m.refresh()
 	case "up", "k":
 		m.moveTo(m.cursor - 1)
 	case "down", "j":
@@ -194,8 +204,48 @@ func (m Model) listKey(k tea.KeyMsg) (Model, tea.Cmd) {
 		m.moveTo(0)
 	case "end", "G":
 		m.moveTo(len(m.rows) - 1)
+	default:
+		if m.mgr != nil {
+			return m.manageKey(k.String()), nil
+		}
 	}
 	return m, nil
+}
+
+const readingAgain = "reading again…"
+
+// refresh reads everything now, without waiting for the next regular reading.
+func (m Model) refresh() (Model, tea.Cmd) {
+	if m.sizing {
+		return m, m.read(true)
+	}
+	m.sizing = true
+	return m, tea.Batch(m.read(true), m.readDisk())
+}
+
+// apply takes in a reading and notes what changed since the one before.
+func (m *Model) apply(msg readMsg) {
+	failed := m.err != nil
+	m.err = msg.err
+	if msg.err != nil {
+		if !failed && m.reading != nil {
+			m.events = record(m.events, event{at: time.Now(), warn: true, text: "Docker cannot be read"})
+		}
+	} else if m.reading == nil || !msg.r.At.Before(m.reading.At) { // not overtaken by a newer one
+		if failed && m.reading != nil {
+			m.events = record(m.events, event{at: msg.r.At, text: "Docker can be read again"})
+		}
+		m.events = record(m.events, changes(m.reading, msg.r)...)
+		m.reading = msg.r
+		m.dialogStillValid()
+	}
+	if msg.byHand && m.note == readingAgain {
+		m.note = ""
+		if msg.err == nil {
+			m.note = "read " + msg.r.At.Format("15:04:05")
+		}
+	}
+	m.rebuild()
 }
 
 func (m Model) searchKey(k tea.KeyMsg) (Model, tea.Cmd) {

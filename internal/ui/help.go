@@ -22,10 +22,15 @@ var helpSections = []helpSection{
 		{"/", "search by name, image, compose project, state or port (Esc clears it)"},
 		{"s", "change the order: problems first, or by name"},
 		{"r", "read everything again now, sizes too"},
+		{"R", "with -m: restart the selected container (asks first)"},
+		{"d", "with -m: stop it (type its name to confirm)"},
+		{"e", "with -m: start it (asks first)"},
+		{"c", "with -m: clean up: choose unused images, the build cache or an unused volume (asks first; a volume needs its name)"},
 		{"? h", "this help"},
 		{"q", "quit"},
 	}},
-	{title: "Read-only", note: "docksee sends only GET requests to the Docker socket. It cannot start, stop or delete anything, and it does not read environment variables, where passwords often are. Access to the socket itself is as powerful as root, so give it only to programs you trust."},
+	{title: "Read-only (the default)", note: "docksee sends only GET requests to the Docker socket. It does not start, stop or delete anything, and it does not use environment variables, where passwords often are. Access to the socket itself is as powerful as root, so give it only to programs you trust."},
+	{title: "Manage (with -m)", note: "R, d, e and c exist only when docksee was started with -m. Nothing is forced: when Docker refuses, docksee shows what it said. After a start or restart docksee looks whether the container stays up. Deleted images can be pulled or built again; a deleted volume is gone with its data."},
 	{title: "The dot in front of a container", entries: []helpEntry{
 		{"● green", "running, nothing to say about it"},
 		{"● yellow", "there is a note about it"},
@@ -43,6 +48,7 @@ var helpSections = []helpSection{
 		{"as root", "the first process starts as root. Many images do, and some switch to another user later: docksee does not see that. Only a note"},
 	}},
 	{title: "Disk", note: "Unused means that no container uses it, not even a stopped one. An unused volume can still hold the only copy of your data: look inside before you delete it. For unused images only the space they do not share with other images is counted. Docker has to measure every volume for this, so sizes are read at the start, every 10 minutes and when you press r."},
+	{title: "Events", note: "What changed since docksee started: containers that stopped, started, were restarted, replaced or removed, health, and your own changes. Kept in memory only, shown only when there are some and the window is large enough. What happens and is over between two readings (5 seconds) is not seen."},
 	{title: "Restart loop", note: "A container is called looping when Docker is restarting it now, or when it was restarted 3 times or more and has been up for less than 10 minutes."},
 }
 

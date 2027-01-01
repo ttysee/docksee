@@ -13,9 +13,13 @@ docksee, and the steps to reproduce.
 
 ## What docksee does and does not do
 
-- It sends only GET requests to the Docker socket. There is one function that
-  sends requests, and its method is fixed. A test presses every key and checks
-  what arrives at the socket.
+- Without `--manage` it sends only GET requests to the Docker socket. There is
+  one function that sends them, and its method is fixed. A test presses every
+  key and checks what arrives at the socket.
+- With `--manage` it can restart, stop and start a container and delete unused
+  images, volumes and build cache, each after you confirm it. The code for that
+  is only in `internal/manage`; a test checks that no other package can send
+  anything but GET, and that nothing is ever forced.
 - It makes no network connections, starts no other program and writes no files.
 - Docker's answer about a container includes its environment variables. docksee
   does not decode, show or keep them.

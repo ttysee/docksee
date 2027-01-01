@@ -69,8 +69,8 @@ func TestJudgeContainers(t *testing.T) {
 }
 
 func TestJudgeDisk(t *testing.T) {
-	d := &Disk{Free: 5e9, Total: 100e9, UnusedVolumes: []Item{{"a", 2e9}}, VolumesUnused: 2e9,
-		UnusedImages: []Item{{"i", 1e6}, {"j", 1e6}}, UnusedSize: 2e6}
+	d := &Disk{Free: 5e9, Total: 100e9, UnusedVolumes: []Item{{Name: "a", Size: 2e9}}, VolumesUnused: 2e9,
+		UnusedImages: []Item{{Name: "i", Size: 1e6}, {Name: "j", Size: 1e6}}, UnusedSize: 2e6}
 	want := "warn only 5.0 GB of 100 GB free where Docker keeps its data\n" +
 		"note 1 unused volume: 2.0 GB (look inside before deleting)\n" +
 		"note 2 unused images: 2.0 MB"

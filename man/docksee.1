@@ -11,8 +11,10 @@ It shows containers that crash, restart in a loop or are unhealthy,
 ports that other machines can reach, containers with too many rights,
 and what takes space on the disk.
 .PP
-It only reads: it sends nothing but GET requests to the Docker socket.
+By default it only reads: it sends nothing but GET requests to the Docker socket.
 It starts no other program and makes no network connections.
+.PP
+Started with \fB\-m\fR, it can also restart, stop and start containers and delete what no container uses; see MANAGE.
 .PP
 It needs access to the Docker socket, so run it with
 .B sudo
@@ -25,9 +27,17 @@ can it see how big the logs of the containers are.
 .B \-\-status
 Print one reading and exit, without the dashboard.
 .TP
+.B \-\-json
+The same as JSON, for scripts (implies \fB\-\-status\fR). Sizes are in bytes.
+.TP
 .B \-\-check
 Like \fB\-\-status\fR, and the exit status tells whether anything is wrong.
 See EXIT STATUS.
+.TP
+.BR \-m ", " \-\-manage
+Allow restarting, stopping and starting containers and deleting unused images, volumes and build cache, each after you confirm it.
+It is given at launch; there is no key that turns it on later.
+It cannot be combined with \fB\-\-status\fR, \fB\-\-json\fR or \fB\-\-check\fR.
 .TP
 .BI \-\-socket " PATH"
 The Docker socket. The default is /var/run/docker.sock.
@@ -55,6 +65,18 @@ Change the order: problems first, or by name.
 .B r
 Read everything again now, sizes too.
 .TP
+.B R
+With \fB\-m\fR: restart the selected container.
+.TP
+.B d
+With \fB\-m\fR: stop it; type its name to confirm.
+.TP
+.B e
+With \fB\-m\fR: start it.
+.TP
+.B c
+With \fB\-m\fR: clean up what no container uses.
+.TP
 .B "? or h"
 Help.
 .TP
@@ -73,6 +95,18 @@ There are warnings.
 Docker could not be read, or the command line is wrong.
 .PP
 Without \fB\-\-check\fR: 0 success, 1 error, 2 wrong command line.
+.SH MANAGE
+Nothing is forced: when Docker refuses a change, for example because a volume is in use, docksee shows what it said.
+Before each change docksee checks that the container, image or volume is still the one you saw.
+.PP
+After a start or restart docksee looks two seconds later whether the container is still running, and says so when it is not.
+A container started with \-\-rm is deleted by Docker when it stops; the question says so.
+Paused containers and containers of Swarm services are not changed.
+.PP
+Cleaning up deletes, one choice at a time, all unused images, the build cache, or one unused volume.
+Unused means that no container uses it, not even a stopped one.
+A deleted volume is gone with its data.
+docksee does not delete containers or networks.
 .SH NOTES
 "Every address" means that Docker accepts connections on all addresses of this
 machine. Docker sends this traffic past ufw, so a ufw rule does not close the
@@ -90,6 +124,12 @@ The dashboard.
 .TP
 .B docksee \-\-check >/dev/null || echo "Docker needs a look"
 In a cron job or a script.
+.TP
+.B docksee \-\-json | jq \-r \(aq.attention[].text\(aq
+The lines of "needs attention" as text.
+.TP
+.B sudo docksee \-m
+Restart, stop and start containers, and clean up.
 .SH FILES
 .TP
 .I /var/run/docker.sock

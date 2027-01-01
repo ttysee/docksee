@@ -22,3 +22,6 @@ jobs:
         test "$code" = 1
         grep -q '! ci-open-db: open on every address: port 16379' /tmp/check.txt
         ! grep -q '! ci-open: ' /tmp/check.txt
+        sudo /tmp/docksee --json | jq -e '.containers | length == 2'
+        # Restart, stop, start and clean up through the code of --manage.
+        make integration

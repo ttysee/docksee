@@ -1,6 +1,7 @@
 // Package dock reads the state of Docker and judges it. It talks to the Docker
 // socket directly and can send nothing but GET requests: see Client.get, the
-// only place where docksee sends anything.
+// only place in this package that sends anything. What --manage sends is in
+// package manage.
 package dock
 
 import (
@@ -66,6 +67,9 @@ func Connect(ctx context.Context, socket string) (*Client, error) {
 	return c, nil
 }
 
+// Conn is the connection to the socket and the API prefix, for package manage.
+func (c *Client) Conn() (*http.Client, string) { return c.http, "http://docker" + c.prefix }
+
 // older compares API versions such as 1.41 and 1.44.
 func older(a, b string) bool {
 	num := func(s string) (int, int) {
@@ -82,7 +86,7 @@ func older(a, b string) bool {
 	return am < bm || am == bm && an < bn
 }
 
-// get is the only request docksee can make. The method is fixed.
+// get is the only request this package can make. The method is fixed.
 func (c *Client) get(ctx context.Context, path string, into any) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://docker"+c.prefix+path, nil)
 	if err != nil {
@@ -97,14 +101,19 @@ func (c *Client) get(ctx context.Context, path string, into any) error {
 		return errGone
 	}
 	if res.StatusCode != http.StatusOK {
-		var e struct{ Message string }
-		body, _ := io.ReadAll(io.LimitReader(res.Body, 4096))
-		if json.Unmarshal(body, &e) != nil || e.Message == "" {
-			e.Message = res.Status
-		}
-		return fmt.Errorf("docker: %s", e.Message)
+		return Failure(res)
 	}
 	return json.NewDecoder(res.Body).Decode(into)
+}
+
+// Failure is what Docker says about a request it did not carry out.
+func Failure(res *http.Response) error {
+	var e struct{ Message string }
+	body, _ := io.ReadAll(io.LimitReader(res.Body, 4096))
+	if json.Unmarshal(body, &e) != nil || e.Message == "" {
+		e.Message = res.Status
+	}
+	return fmt.Errorf("docker: %s", e.Message)
 }
 
 func (c *Client) explain(err error) error {

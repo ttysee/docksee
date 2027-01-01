@@ -31,7 +31,9 @@ func (m Model) View() string {
 		return lipgloss.NewStyle().Width(max(m.width, 1)).Render(text)
 	}
 	body := ""
-	if m.helping {
+	if m.dlg != nil {
+		body = m.dialogView(m.width, m.bodyHeight())
+	} else if m.helping {
 		body = m.helpView(m.width, m.bodyHeight())
 	} else {
 		body = m.panels()
@@ -59,16 +61,25 @@ func hint(key, label string) string {
 
 func (m Model) footer() string {
 	switch {
+	case m.busy != "":
+		return styleWarn.Render(truncate(" "+printable(m.busy)+" (keys wait until it is done)", m.width))
+	case m.dlg != nil:
+		return ""
 	case m.searching:
 		return styleWarn.Render(truncate(" search: "+printable(m.filter)+"▏  (Enter keeps it, Esc clears it)", m.width))
 	case m.helping:
 		return hint("↑↓", "scroll") + hint("esc", "close help")
 	case m.note != "":
-		return styleAccent.Render(truncate(" "+m.note, m.width))
+		return styleAccent.Render(truncate(" "+printable(m.note), m.width))
 	}
 	tail := hint("?", "help") + hint("q", "quit")
 	line := ""
-	for _, h := range []string{hint("↑↓", "select"), hint("f", "attention"), hint("/", "search"), hint("s", "sort"), hint("r", "read again")} {
+	hints := []string{hint("↑↓", "select")}
+	if m.mgr != nil {
+		hints = append(hints, hint("R", "restart"), hint("d", "stop"), hint("e", "start"), hint("c", "clean up"))
+	}
+	hints = append(hints, hint("f", "attention"), hint("/", "search"), hint("s", "sort"), hint("r", "read again"))
+	for _, h := range hints {
 		if lipgloss.Width(line+h+tail) > m.width {
 			break
 		}
@@ -92,7 +103,10 @@ func (m Model) panels() string {
 		}, "\n")
 	}
 	left := min(max(m.width*2/5, 36), 48)
-	col := panel(m.title(), m.summaryLines(), left, summaryH, colBorder) + "\n" + m.listPanel(left, h-summaryH)
+	col := panel(m.title(), m.summaryLines(), left, summaryH, colBorder) + "\n" + m.listPanel(left, m.visibleRows()+2)
+	if e := m.eventsHeight(); e > 0 {
+		col += "\n" + panel("Events · since docksee started", m.eventLines(left-2, e-2), left, e, colBorder)
+	}
 	return lipgloss.JoinHorizontal(lipgloss.Top, col, m.rightColumn(m.width-left, h))
 }
 
@@ -101,7 +115,18 @@ func (m Model) visibleRows() int {
 	if m.width < wideFrom {
 		return max((h-summaryH)*2/5, 5) - 2
 	}
-	return h - summaryH - 2
+	return h - summaryH - 2 - m.eventsHeight()
+}
+
+// eventsHeight is the height of the Events panel: the lines it needs, as far
+// as the list of containers leaves room, and a few lines of a long list.
+func (m Model) eventsHeight() int {
+	room := m.bodyHeight() - summaryH
+	if len(m.events) == 0 || m.width < wideFrom || room < 14 {
+		return 0
+	}
+	spare := room - len(m.rows) - 2
+	return min(min(len(m.events), 8)+2, max(spare, 5))
 }
 
 // rightColumn gives every panel the lines it needs. When they do not all fit,
@@ -146,7 +171,12 @@ func fit(lines []string, n int) []string {
 
 // ---- summary and list --------------------------------------------------------
 
-func (m Model) title() string { return "docksee · read-only" }
+func (m Model) title() string {
+	if m.mgr != nil {
+		return "docksee · manage"
+	}
+	return "docksee · read-only"
+}
 
 func (m Model) summaryLines() []string {
 	if m.reading == nil {
