@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net"
 	"net/http"
@@ -164,14 +165,51 @@ func (f fakeSource) ReadDisk(context.Context) (*dock.Disk, error) {
 
 func TestStatus(t *testing.T) {
 	var out strings.Builder
-	warns, err := Status(context.Background(), fakeSource{}, "29", &out)
+	warns, err := Status(context.Background(), fakeSource{}, "29", false, &out)
 	if err != nil || warns != 1 {
 		t.Fatalf("warnings %d, error %v", warns, err)
 	}
 	if s := out.String(); !strings.Contains(s, "443 (every address)") || !strings.Contains(s, "! zz-worker") || strings.Contains(s, "\x1b") {
 		t.Fatalf("got\n%s", s)
 	}
-	if _, err := Status(context.Background(), fakeSource{errors.New("no sizes")}, "29", &out); err == nil {
+	if _, err := Status(context.Background(), fakeSource{errors.New("no sizes")}, "29", false, &out); err == nil {
 		t.Fatal("half a reading must be an error, not a good result")
+	}
+}
+
+func TestStatusJSON(t *testing.T) {
+	var out strings.Builder
+	if _, err := Status(context.Background(), fakeSource{}, "29", true, &out); err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		Containers []struct {
+			Name  string
+			Ports []struct{ Reach string }
+		}
+		Disk      struct{ Unused_images []any }
+		Attention []struct{ Level, Container string }
+	}
+	if err := json.Unmarshal([]byte(out.String()), &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Containers) != 2 || got.Containers[0].Ports[0].Reach != "all" || got.Attention[0].Level != "warning" || got.Disk.Unused_images == nil {
+		t.Fatalf("got %s", out.String())
+	}
+}
+
+// Pressing r does not start a second series of measurements.
+func TestOneSeriesOfMeasurements(t *testing.T) {
+	m := screen(120, 40)
+	m.src = fakeSource{}
+	old := sizesMsg(m.sizes)
+	m, _ = press(m, "r")
+	n, _ := m.Update(diskMsg{d: m.disk})
+	m = n.(Model)
+	if n, cmd := m.Update(old); cmd != nil || n.(Model).sizing {
+		t.Fatal("an old timer started a measurement")
+	}
+	if n, cmd := m.Update(sizesMsg(m.sizes)); cmd == nil || !n.(Model).sizing {
+		t.Fatal("the newest timer must start one")
 	}
 }

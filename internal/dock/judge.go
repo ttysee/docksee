@@ -51,8 +51,7 @@ func Judge(r *Reading, disk *Disk) []Notice {
 	note := func(name, f string, a ...any) { out = append(out, Notice{false, name, fmt.Sprintf(f, a...)}) }
 	var unlimited, stays, root []string
 	for _, c := range r.Containers {
-		up := r.At.Sub(c.Started)
-		looping := c.State == "restarting" || c.Running() && c.Restarts >= loopRestarts && up < loopUptime
+		looping := c.Looping(r.At)
 		switch {
 		case looping && c.OOMKilled:
 			warn(c.Name, "restart loop: out of memory, %d restarts", c.Restarts)

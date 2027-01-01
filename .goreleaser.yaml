@@ -26,7 +26,7 @@ nfpms:
     file_name_template: "{{ .PackageName }}_{{ .Version }}_{{ .Arch }}"
     maintainer: ttysee <info@ttysee.de>
     homepage: https://github.com/ttysee/docksee
-    description: See what is wrong with your Docker containers at a glance. It only reads.
+    description: See what is wrong with your Docker containers at a glance. Nothing changes unless you say so.
     license: MIT
     section: admin
     priority: optional
